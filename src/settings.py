@@ -178,12 +178,21 @@ EMAIL_BACKEND_CLASS = os.environ.get(
 )
 
 if EMAIL_BACKEND_CLASS == 'django.core.mail.backends.smtp.EmailBackend':
+    use_ssl = os.environ.get('EMAIL_USE_SSL', 'False').lower() in ('1', 'true', 'yes', 'on')
+    use_tls = (
+        False
+        if use_ssl
+        else os.environ.get('EMAIL_USE_TLS', 'True').lower() in ('1', 'true', 'yes', 'on')
+    )
+    default_port = '465' if use_ssl else '587'
     mailer_options = {
         'host': os.environ.get('EMAIL_HOST', 'smtp.gmail.com'),
-        'port': int(os.environ.get('EMAIL_PORT', '587')),
-        'use_tls': os.environ.get('EMAIL_USE_TLS', 'True').lower() in ('1', 'true', 'yes', 'on'),
+        'port': int(os.environ.get('EMAIL_PORT', default_port)),
+        'use_tls': use_tls,
+        'use_ssl': use_ssl,
         'username': os.environ.get('EMAIL_HOST_USER', ''),
         'password': os.environ.get('EMAIL_HOST_PASSWORD', ''),
+        'timeout': int(os.environ.get('EMAIL_TIMEOUT', '15')),
     }
 else:
     mailer_options = {}
@@ -195,7 +204,6 @@ MAILERS = {
     },
 }
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'noreply@example.com')
-
 
 REST_FRAMEWORK = {
 
