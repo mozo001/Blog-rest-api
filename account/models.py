@@ -10,7 +10,7 @@ class UserManager(BaseUserManager):
         if not email:
             raise ValueError('The Email field must be set.')
         email = self.normalize_email(email).strip().lower()
-        role = extra_fields.get('role', User.Role.USER)
+        role = extra_fields.get('role', User.Role.READER)
         if role == User.Role.ADMIN:
             extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_active', False)
@@ -37,15 +37,17 @@ class UserManager(BaseUserManager):
 
 class User(AbstractBaseUser, PermissionsMixin):
     class Role(models.TextChoices):
-        USER = 'USER', 'User'
-        ADMIN = 'ADMIN', 'Admin'
-        AUTHOR = 'AUTHOR', 'Author'
+        READER = "READER", "Reader"
+        AUTHOR = "AUTHOR", "Author"
+        EDITOR = "EDITOR", "Editor"
+        ADMIN = "ADMIN", "Admin"
 
     email = models.EmailField(unique=True)
     full_name = models.CharField(max_length=255, blank=True)
-    role = models.CharField(max_length=20, choices=Role.choices, default=Role.USER)
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.READER)
     is_email_verified = models.BooleanField(default=False)
     is_active = models.BooleanField(default=False)
+    is_blocked = models.BooleanField(default=False)
     is_staff = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -66,7 +68,7 @@ class EmailOTP(models.Model):
         LOGIN = 'LOGIN', 'Login'
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='otps')
-    code = models.CharField(max_length=6)
+    otp = models.CharField(max_length=6, default="")
     purpose = models.CharField(max_length=20, choices=Purpose.choices)
     is_used = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -78,7 +80,7 @@ class EmailOTP(models.Model):
         code = f"{random.randint(0, 999999):06d}"
         return cls.objects.create(
             user=user,
-            code=code,
+            otp=code,
             purpose=purpose,
             expires_at=timezone.now() + timedelta(minutes=ttl_minutes),
         )
@@ -87,5 +89,4 @@ class EmailOTP(models.Model):
         return (not self.is_used) and (timezone.now() <= self.expires_at)
 
     def __str__(self):
-        return f"OTP for {self.user.email}: {self.code}"
-
+        return f"OTP for {self.user.email}: {self.otp}"

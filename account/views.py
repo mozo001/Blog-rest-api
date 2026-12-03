@@ -1,96 +1,154 @@
-from rest_framework import permissions, status
+from django.contrib.auth import get_user_model
+from django.shortcuts import get_object_or_404
+from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.views import TokenRefreshView
-from drf_spectacular.utils import OpenApiResponse, extend_schema
-from rest_framework import serializers, status
 
+from .permissions import IsAdminUserRole, IsNotBlocked, IsOwnerOrAdmin
 from .serializers import (
     EmailPasswordLoginSerializer,
     RequestLoginOTPSerializer,
     RequestPasswordResetSerializer,
+    UserProfileSerializer,
     UserRegistrationSerializer,
     VerifyLoginOTPSerializer,
     VerifyPasswordResetOTPSerializer,
     VerifyRegistrationOTPSerializer,
 )
 
+User = get_user_model()
 
-class UserRegistrationView(APIView):
+
+class UserRegistrationView(generics.GenericAPIView):
+    serializer_class = UserRegistrationSerializer
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        serializer = UserRegistrationSerializer(data=request.data)
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user = serializer.save()
+        serializer.save()
         return Response(
-            {
-                'message': 'User registered successfully. Please check your email for the OTP.',
-                'email': user.email,
-            },
+            {"detail": "Registration successful. OTP sent."},
             status=status.HTTP_201_CREATED,
         )
 
 
-class VerifyRegistrationOTPView(APIView):
+class VerifyRegistrationOTPView(generics.GenericAPIView):
+    serializer_class = VerifyRegistrationOTPSerializer
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        serializer = VerifyRegistrationOTPSerializer(data=request.data)
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.save()
         return Response(data, status=status.HTTP_200_OK)
 
 
-class EmailPasswordLoginView(APIView):
+class EmailPasswordLoginView(generics.GenericAPIView):
+    serializer_class = EmailPasswordLoginSerializer
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        serializer = EmailPasswordLoginSerializer(data=request.data, context={'request': request})
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        data = serializer.save()
-        return Response(data, status=status.HTTP_200_OK)
+        return Response(serializer.validated_data, status=status.HTTP_200_OK)
 
 
-class RequestLoginOTPView(APIView):
+class RequestLoginOTPView(generics.GenericAPIView):
+    serializer_class = RequestLoginOTPSerializer
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        serializer = RequestLoginOTPSerializer(data=request.data)
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        data = serializer.save()
-        return Response(data, status=status.HTTP_200_OK)
+        serializer.save()
+        return Response({"detail": "Login OTP sent."}, status=status.HTTP_200_OK)
 
 
-class VerifyLoginOTPView(APIView):
+class VerifyLoginOTPView(generics.GenericAPIView):
+    serializer_class = VerifyLoginOTPSerializer
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        serializer = VerifyLoginOTPSerializer(data=request.data)
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        data = serializer.save()
-        return Response(data, status=status.HTTP_200_OK)
+        return Response(serializer.validated_data, status=status.HTTP_200_OK)
 
 
-class RequestPasswordResetView(APIView):
+class RequestPasswordResetView(generics.GenericAPIView):
+    serializer_class = RequestPasswordResetSerializer
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        serializer = RequestPasswordResetSerializer(data=request.data)
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        data = serializer.save()
-        return Response(data, status=status.HTTP_200_OK)
+        serializer.save()
+        return Response(
+            {"detail": "Password reset OTP sent."},
+            status=status.HTTP_200_OK,
+        )
 
 
-class VerifyPasswordResetOTPView(APIView):
+class VerifyPasswordResetOTPView(generics.GenericAPIView):
+    serializer_class = VerifyPasswordResetOTPSerializer
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        serializer = VerifyPasswordResetOTPSerializer(data=request.data)
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        data = serializer.save()
-        return Response(data, status=status.HTTP_200_OK)
+        serializer.save()
+        return Response(
+            {"detail": "Password reset successful."},
+            status=status.HTTP_200_OK,
+        )
 
 
-class JWTTokenRefreshView(TokenRefreshView):
-    permission_classes = [permissions.AllowAny]
+class CurrentUserProfileView(generics.RetrieveUpdateDestroyAPIView):
+    """Allows an authenticated, unblocked user to view, edit, or deactivate their own account."""
+
+    serializer_class = UserProfileSerializer
+    permission_classes = [IsNotBlocked, IsOwnerOrAdmin]
+
+    def get_object(self):
+        return self.request.user
+
+    def perform_destroy(self, instance):
+        instance.is_active = False
+        instance.save(update_fields=["is_active"])
+
+
+class BlockUserAccountView(APIView):
+    """Admin-only endpoint to block a user account."""
+
+    permission_classes = [IsAdminUserRole]
+
+    def post(self, request, user_id):
+        target_user = get_object_or_404(User, pk=user_id)
+        if target_user == request.user:
+            return Response(
+                {"detail": "You cannot block your own account."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        target_user.is_blocked = True
+        target_user.is_active = False
+        target_user.save(update_fields=["is_blocked", "is_active"])
+        return Response(
+            {"detail": f"Account for {target_user.email} has been blocked."},
+            status=status.HTTP_200_OK,
+        )
+
+
+class UnblockUserAccountView(APIView):
+    """Admin-only endpoint to unblock a user account."""
+
+    permission_classes = [IsAdminUserRole]
+
+    def post(self, request, user_id):
+        target_user = get_object_or_404(User, pk=user_id)
+        target_user.is_blocked = False
+        target_user.is_active = True
+        target_user.save(update_fields=["is_blocked", "is_active"])
+        return Response(
+            {"detail": f"Account for {target_user.email} has been unblocked."},
+            status=status.HTTP_200_OK,
+        )

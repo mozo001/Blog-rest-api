@@ -4,15 +4,19 @@ from django.utils.text import slugify
 
 
 class Blog(models.Model):
-    author = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name='blogs',
-    )
-    title = models.CharField(max_length=100)
-    description = models.CharField(max_length=200)
+    class Badge(models.TextChoices):
+        NONE = "NONE", "None"
+        PICK = "EDITOR_PICK", "Editor's Pick"
+        FEATURED = "FEATURED", "Featured"
+        TRENDING = "TRENDING", "Trending"
+
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="blogs")
+    title = models.CharField(max_length=255)
+    slug = models.SlugField(unique=True, blank=True)
+    description = models.TextField(blank=True)
     content = models.TextField()
-    slug = models.SlugField(max_length=120, unique=True, blank=True)
+    rank = models.PositiveIntegerField(default=0)
+    badge = models.CharField(max_length=20, choices=Badge.choices, default=Badge.NONE)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
